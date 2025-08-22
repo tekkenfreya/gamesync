@@ -9,7 +9,7 @@ from controller_listener import ControllerListener
 class GamePortForwardingApp:
     def __init__(self):
         self.root = tk.Tk()
-        self.root.title("Gaming Port Forwarding Tool")
+        self.root.title("GameSync")
         self.root.geometry("600x650")
         self.root.resizable(True, True)
         self.root.minsize(600, 650)
@@ -136,7 +136,7 @@ class GamePortForwardingApp:
         header_frame = ttk.Frame(main_frame, style='Dark.TFrame')
         header_frame.grid(row=0, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 25))
         
-        title_label = ttk.Label(header_frame, text="🎮 GAMING PORT FORWARDING", style='Title.TLabel')
+        title_label = ttk.Label(header_frame, text="🎮 GAMESYNC", style='Title.TLabel')
         title_label.pack()
         
         subtitle_label = ttk.Label(header_frame, text="Professional Gaming Network Tool", style='Dark.TLabel')
