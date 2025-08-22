@@ -55,12 +55,9 @@ class ControllerListener:
 
     def start(self):
         if not HAVE_INPUTS and not HAVE_PYGAME:
-            print("Debug Controller: No controller libraries available")
             return
         if self._thread and self._thread.is_alive():
-            print("Debug Controller: already running")
             return
-        print(f"Debug Controller: Starting listener with {len(self._controller_macros)} macros")
         self._stop.clear()
         
         # Try pygame first since it detected your controller
@@ -75,61 +72,84 @@ class ControllerListener:
 
     def _run_loop_pygame(self):
         """Pygame-based controller loop for better compatibility"""
-        print("Debug Controller: Starting pygame loop")
         try:
             pygame.init()
             pygame.joystick.init()
             
             if pygame.joystick.get_count() == 0:
-                print("Debug Controller: No joysticks found in pygame")
                 return
                 
             joystick = pygame.joystick.Joystick(0)
             joystick.init()
-            print(f"Debug Controller: Using {joystick.get_name()}")
             
             clock = pygame.time.Clock()
             
             while not self._stop.is_set():
                 pygame.event.pump()
                 
-                # Check LT (axis 2 on PS4 controller, range -1 to 1)
-                lt_value = joystick.get_axis(2)  # Left trigger
-                # Convert from -1 to 1 range to 0 to 255 range
-                lt_255 = int((lt_value + 1) * 127.5)
+                # Check LT (axis 4 on this DS4 controller)
+                if joystick.get_numaxes() > 4:
+                    lt_value = joystick.get_axis(4)
+                    lt_255 = int((lt_value + 1) * 127.5)
+                    prev_lt = self._state.get('pygame_LT', 0)  # LT resting position is 0, not 121
+                    self._state['pygame_LT'] = lt_255
+                    
+                    if prev_lt < 30 <= lt_255:  # Threshold for LT trigger
+                        for macro in self._controller_macros:
+                            if macro.get("controller") == "LT":
+                                self.on_trigger(macro)
                 
-                # Check if LT crossed threshold
-                prev_lt = self._state.get('pygame_LT', 0)
-                self._state['pygame_LT'] = lt_255
+                # Check RT (axis 5 on PS4 controller)
+                if joystick.get_numaxes() > 5:
+                    rt_value = joystick.get_axis(5)
+                    rt_255 = int((rt_value + 1) * 127.5)
+                    prev_rt = self._state.get('pygame_RT', 121)
+                    self._state['pygame_RT'] = rt_255
+                    
+                    if prev_rt < 150 <= rt_255:
+                        for macro in self._controller_macros:
+                            if macro.get("controller") == "RT":
+                                self.on_trigger(macro)
                 
-                if prev_lt < 10 <= lt_255:  # Threshold crossing
-                    print(f"Debug Controller: LT triggered! ({prev_lt} -> {lt_255})")
-                    # Find and trigger LT macros
-                    for macro in self._controller_macros:
-                        if macro.get("controller") == "LT":
-                            print("Debug Controller: Triggering LT macro")
-                            self.on_trigger(macro)
+                # Check shoulder buttons (L1/LB = button 4, R1/RB = button 5 on most DS4s)
+                for btn_num, btn_name in [(4, "LB"), (5, "RB")]:
+                    if joystick.get_numbuttons() > btn_num:
+                        pressed = joystick.get_button(btn_num)
+                        prev_pressed = self._state.get(f'pygame_{btn_name}', False)
+                        self._state[f'pygame_{btn_name}'] = pressed
+                        
+                        if not prev_pressed and pressed:  # Button just pressed
+                            for macro in self._controller_macros:
+                                if macro.get("controller") == btn_name:
+                                    self.on_trigger(macro)
+                
+                # Check face buttons (X = button 0, O = button 1, Square = button 2, Triangle = button 3)
+                for btn_num, btn_name in [(0, "X"), (1, "O"), (2, "Square"), (3, "Triangle")]:
+                    if joystick.get_numbuttons() > btn_num:
+                        pressed = joystick.get_button(btn_num)
+                        prev_pressed = self._state.get(f'pygame_{btn_name}', False)
+                        self._state[f'pygame_{btn_name}'] = pressed
+                        
+                        if not prev_pressed and pressed:  # Button just pressed
+                            for macro in self._controller_macros:
+                                if macro.get("controller") == btn_name:
+                                    self.on_trigger(macro)
                 
                 clock.tick(60)  # 60 FPS
                 
         except Exception as e:
-            print(f"Debug Controller: Pygame error: {e}")
+            pass
 
     # Internal
     def _run_loop(self):
         # Blocking event loop; get_gamepad() returns on new events
-        print("Debug Controller: Starting event loop")
         while not self._stop.is_set():
             try:
                 events = get_gamepad()
-                if events:
-                    print(f"Debug Controller: Got {len(events)} events")
-            except Exception as e:
-                print(f"Debug Controller: Error getting gamepad events: {e}")
+            except Exception:
                 time.sleep(0.05)
                 continue
             for ev in events:
-                print(f"Debug Controller: Event - code: {ev.code}, state: {ev.state}")
                 # Update state
                 self._state[ev.code] = ev.state
                 # Evaluate macros that reference this code
@@ -137,23 +157,19 @@ class ControllerListener:
 
     def _evaluate_triggers(self, changed_code: str):
         now = time.time()
-        print(f"Debug Controller: Code changed: {changed_code}")
         for macro in self._controller_macros:
             name = str(macro.get("controller", "")).strip()
             if not name:
                 continue
             mapping = self.BUTTON_MAP.get(name)
             if not mapping:
-                print(f"Debug Controller: No mapping for {name}")
                 continue
             code = mapping["code"]
-            print(f"Debug Controller: Checking {name} (code {code}) against {changed_code}")
             if code != changed_code:
                 continue
 
             last = self._cooldowns.get(name, 0)
             if now - last < 0.2:  # debounce 200ms
-                print(f"Debug Controller: {name} in cooldown")
                 continue
 
             if mapping["type"] == "axis":
@@ -163,13 +179,11 @@ class ControllerListener:
                 prev = int(self._state.get(f"_{code}_prev", 0))
                 self._state[f"_{code}_prev"] = val
                 if prev < threshold <= val:
-                    print(f"Debug Controller: {name} triggered! (val {prev}->{val}, threshold {threshold})")
                     self._cooldowns[name] = now
                     self.on_trigger(macro)
             elif mapping["type"] == "button":
                 pressed = int(self._state.get(code, 0)) == 1
                 if pressed:
-                    print(f"Debug Controller: {name} button pressed!")
                     self._cooldowns[name] = now
                     self.on_trigger(macro)
             elif mapping["type"] == "hat":
