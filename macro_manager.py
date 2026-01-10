@@ -1,6 +1,7 @@
 import threading
 import time
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     import keyboard as kb
@@ -51,6 +52,7 @@ class MacroManager:
         self.macros = []  # list of {trigger, sequence, repeat, step_delay_ms}
         self._hotkey_ids = []
         self._lock = threading.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="MacroExec")
 
     def set_aliases(self, aliases: dict):
         if isinstance(aliases, dict):
@@ -66,6 +68,7 @@ class MacroManager:
 
     def stop(self):
         self._unregister_hotkeys()
+        self._executor.shutdown(wait=False)
 
     # Internal
     def _unregister_hotkeys(self):
@@ -95,8 +98,7 @@ class MacroManager:
                 self._hotkey_ids.append(hk_id)
 
     def _run_macro_async(self, macro: dict):
-        t = threading.Thread(target=self._run_macro_safe, args=(macro,), daemon=True)
-        t.start()
+        self._executor.submit(self._run_macro_safe, macro)
 
     # Public entrypoint to trigger a macro programmatically
     def run_macro_async(self, macro: dict):
@@ -104,6 +106,15 @@ class MacroManager:
 
     def _run_macro_safe(self, macro: dict):
         try:
+            # Set higher thread priority for macro execution
+            if os.name == 'nt':
+                try:
+                    import ctypes
+                    ctypes.windll.kernel32.SetThreadPriority(
+                        ctypes.windll.kernel32.GetCurrentThread(), 2  # THREAD_PRIORITY_HIGHEST
+                    )
+                except:
+                    pass
             self._run_macro(macro)
         except Exception:
             pass
@@ -119,8 +130,10 @@ class MacroManager:
         try:
             # Key down
             user32.keybd_event(vk_code, 0, 0, 0)
-            if hold_ms > 0:
+            if hold_ms > 1:  # Only sleep if hold time is significant
                 time.sleep(hold_ms / 1000.0)
+            elif hold_ms == 1:  # Micro-sleep for 1ms
+                time.sleep(0.001)
             # Key up
             user32.keybd_event(vk_code, 0, 2, 0)  # 2 = KEYEVENTF_KEYUP
             return True
@@ -155,17 +168,21 @@ class MacroManager:
         except:
             return False
 
-    def _press_chord(self, keys: list, hold_ms: int = 40):
-        # Use pydirectinput with disabled delays for perfect timing
+    def _press_chord(self, keys: list, hold_ms: int = 12):
+        # Use pydirectinput first for better game compatibility
         if pdi is not None:
             old_pause = getattr(pdi, 'PAUSE', 0.1)
             pdi.PAUSE = 0.0  # Disable built-in delays
             for k in keys:
                 pdi.keyDown(k)
-            time.sleep(max(hold_ms, 1) / 1000.0)
+            if hold_ms > 0:
+                time.sleep(hold_ms / 1000.0)
             for k in reversed(keys):
                 pdi.keyUp(k)
             pdi.PAUSE = old_pause  # Restore original pause
+            return
+        # Try Windows API as fallback
+        if HAVE_WINAPI and self._press_chord_winapi(keys, hold_ms):
             return
         # Fallback to keyboard module
         if kb is not None:
@@ -175,16 +192,22 @@ class MacroManager:
             for k in reversed(keys):
                 kb.release(k)
 
-    def _press_single(self, key: str, hold_ms: int = 30):
-        # Use pydirectinput with disabled delays for perfect timing
+    def _press_single(self, key: str, hold_ms: int = 12):
+        # Use pydirectinput first for better game compatibility
         if pdi is not None:
             old_pause = getattr(pdi, 'PAUSE', 0.1)
             pdi.PAUSE = 0.0  # Disable built-in delays
             pdi.keyDown(key)
-            time.sleep(max(hold_ms, 1) / 1000.0)
+            if hold_ms > 0:
+                time.sleep(hold_ms / 1000.0)
             pdi.keyUp(key)
             pdi.PAUSE = old_pause  # Restore original pause
             return
+        # Try Windows API as fallback
+        if HAVE_WINAPI:
+            vk = VK_CODES.get(key.lower())
+            if vk and self._press_key_winapi(vk, hold_ms):
+                return
         # Fallback to keyboard module
         if kb is not None:
             kb.press(key)
@@ -195,8 +218,8 @@ class MacroManager:
         sequence = str(macro.get("sequence", "")).strip()
         if not sequence:
             return
-        step_delay_ms = int(macro.get("step_delay_ms", 50))
-        hold_ms = int(macro.get("hold_ms", 30))
+        step_delay_ms = int(macro.get("step_delay_ms", 8))
+        hold_ms = int(macro.get("hold_ms", 12))
         repeat = int(macro.get("repeat", 1))
 
         # Parse: tokens separated by spaces; '+' denotes chord
@@ -214,4 +237,5 @@ class MacroManager:
                 else:
                     key = self._resolve_key(token)
                     self._press_single(key, hold_ms=hold_ms)
-                time.sleep(max(step_delay_ms, 0) / 1000.0)
+                if step_delay_ms > 0:
+                    time.sleep(step_delay_ms / 1000.0)

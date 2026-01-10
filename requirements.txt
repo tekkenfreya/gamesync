@@ -1,0 +1,16 @@
+# Core dependencies for GameSync
+keyboard>=0.13.5
+pydirectinput>=1.0.4
+
+# Memory-based grab detection (preferred)
+psutil>=5.8.0
+
+# Screen-based grab detection (fallback)
+opencv-python>=4.5.0
+numpy>=1.21.0
+pillow>=8.0.0
+
+# Controller support
+inputs>=0.5
+pygame>=2.0.0
+

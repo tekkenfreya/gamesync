@@ -60,6 +60,8 @@ class ControllerListener:
             return
         self._stop.clear()
         
+        print("Controller listener started - gamepad and keyboard controls available")
+        
         # Try pygame first since it detected your controller
         if HAVE_PYGAME:
             self._thread = threading.Thread(target=self._run_loop_pygame, daemon=True)
@@ -71,30 +73,70 @@ class ControllerListener:
         self._stop.set()
 
     def _run_loop_pygame(self):
-        """Pygame-based controller loop for better compatibility"""
+        """Pygame-based controller loop with reconnection detection"""
         try:
             pygame.init()
             pygame.joystick.init()
             
-            if pygame.joystick.get_count() == 0:
-                return
-                
-            joystick = pygame.joystick.Joystick(0)
-            joystick.init()
+            joystick = None
+            last_controller_count = 0
+            controller_name = None
             
             clock = pygame.time.Clock()
             
             while not self._stop.is_set():
                 pygame.event.pump()
                 
+                # Check for controller reconnection/disconnection
+                current_count = pygame.joystick.get_count()
+                if current_count != last_controller_count or joystick is None:
+                    last_controller_count = current_count
+                    
+                    if current_count == 0:
+                        print("No gamepad detected, keyboard controls still available...")
+                        joystick = None
+                        time.sleep(0.5)
+                        continue
+                    
+                    # Initialize or reinitialize controller
+                    if joystick:
+                        joystick.quit()
+                    
+                    joystick = pygame.joystick.Joystick(0)
+                    joystick.init()
+                    new_name = joystick.get_name()
+                    
+                    if new_name != controller_name:
+                        print(f"Controller connected: {new_name}")
+                        controller_name = new_name
+                        # Clear state when controller changes
+                        self._state.clear()
+                        continue
+                
+                if not joystick:
+                    time.sleep(0.1)
+                    continue
+                
                 # Check LT (axis 4 on this DS4 controller)
                 if joystick.get_numaxes() > 4:
                     lt_value = joystick.get_axis(4)
                     lt_255 = int((lt_value + 1) * 127.5)
-                    prev_lt = self._state.get('pygame_LT', 0)  # LT resting position is 0, not 121
+                    
+                    # Initialize LT state if first time reading
+                    if 'pygame_LT' not in self._state:
+                        self._state['pygame_LT'] = lt_255
+                        print(f"LT initialized to: {lt_255}")
+                        continue
+                    
+                    prev_lt = self._state['pygame_LT']
                     self._state['pygame_LT'] = lt_255
                     
-                    if prev_lt < 30 <= lt_255:  # Threshold for LT trigger
+                    # Debug print to see LT values
+                    if prev_lt != lt_255:
+                        print(f"LT: prev={prev_lt}, current={lt_255}")
+                    
+                    if prev_lt < 30 and lt_255 >= 30:  # Threshold for LT trigger
+                        print(f"LT TRIGGERED! prev={prev_lt}, current={lt_255}")
                         for macro in self._controller_macros:
                             if macro.get("controller") == "LT":
                                 self.on_trigger(macro)
@@ -135,10 +177,16 @@ class ControllerListener:
                                 if macro.get("controller") == btn_name:
                                     self.on_trigger(macro)
                 
-                clock.tick(60)  # 60 FPS
+                clock.tick(30)  # Reduced to 30 FPS for better performance
                 
         except Exception as e:
-            pass
+            print(f"Controller error: {e}")
+        finally:
+            if joystick:
+                try:
+                    joystick.quit()
+                except:
+                    pass
 
     # Internal
     def _run_loop(self):

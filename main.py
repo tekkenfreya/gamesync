@@ -6,13 +6,28 @@ from port_forwarder import PortForwarder
 from macro_manager import MacroManager
 from controller_listener import ControllerListener
 
+# Try to import memory-based grab detector (preferred)
+try:
+    from memory_grab_detector import MemoryGrabDetector
+    HAVE_MEMORY_GRAB = True
+    HAVE_AUTO_GRAB = False
+except ImportError:
+    HAVE_MEMORY_GRAB = False
+    # Fallback to screen-based detection
+    try:
+        from auto_grab_detector import AutoGrabDetector
+        HAVE_AUTO_GRAB = True
+    except ImportError:
+        HAVE_AUTO_GRAB = False
+        print("Grab detection not available (missing dependencies)")
+
 class GamePortForwardingApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("GameSync")
-        self.root.geometry("600x650")
+        self.root.geometry("650x900")
         self.root.resizable(True, True)
-        self.root.minsize(600, 650)
+        self.root.minsize(600, 600)
         
         # Modern dark gaming theme
         self.root.configure(bg='#1a1a1a')
@@ -26,9 +41,20 @@ class GamePortForwardingApp:
             "back": "left",
             "button1": "z",
             "button2": "x",
+            "button3": "c",
+            "button4": "v",
         }
         self.macro_manager = MacroManager()
         self.controller_listener = ControllerListener(on_trigger=self._on_controller_trigger)
+        
+        # Initialize grab detector (memory-based preferred, screen-based fallback)
+        self.grab_detector = None
+        if HAVE_MEMORY_GRAB:
+            self.grab_detector = MemoryGrabDetector(on_grab_detected=self._on_auto_grab_detected)
+            print("Using memory-based grab detection")
+        elif HAVE_AUTO_GRAB:
+            self.grab_detector = AutoGrabDetector(on_grab_detected=self._on_auto_grab_detected)
+            print("Using screen-based grab detection (fallback)")
         
         self.game_presets = {
             "Tekken 7": {"ports": [7777], "protocol": "TCP"},
@@ -128,10 +154,56 @@ class GamePortForwardingApp:
                        foreground=self.colors['accent'],
                        font=('Segoe UI', 10, 'bold'))
         
-    def setup_ui(self):
-        main_frame = ttk.Frame(self.root, style='Dark.TFrame', padding="25")
-        main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        # Configure checkbutton
+        style.configure('Dark.TCheckbutton',
+                       background=self.colors['bg'],
+                       foreground=self.colors['fg'],
+                       font=('Segoe UI', 10))
         
+    def setup_ui(self):
+        # Configure root window grid weights for proper expansion
+        self.root.grid_rowconfigure(0, weight=1)
+        self.root.grid_columnconfigure(0, weight=1)
+
+        # Create canvas with scrollbar for scrollable content
+        canvas = tk.Canvas(self.root, bg=self.colors['bg'], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(self.root, orient="vertical", command=canvas.yview)
+
+        # Create main frame inside canvas
+        main_frame = ttk.Frame(canvas, style='Dark.TFrame', padding="25")
+
+        # Configure canvas scrolling
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        # Place scrollbar and canvas
+        scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
+        canvas.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        # Create window in canvas
+        canvas_frame = canvas.create_window((0, 0), window=main_frame, anchor="nw")
+
+        # Update scroll region when frame changes size
+        def on_frame_configure(event=None):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            # Also update canvas window width to match canvas width
+            canvas_width = canvas.winfo_width()
+            if canvas_width > 1:  # Wait until canvas is properly sized
+                canvas.itemconfig(canvas_frame, width=canvas_width)
+
+        main_frame.bind("<Configure>", on_frame_configure)
+        canvas.bind("<Configure>", on_frame_configure)
+
+        # Bind mouse wheel scrolling
+        def on_mousewheel(event):
+            canvas.yview_scroll(int(-1*(event.delta/120)), "units")
+
+        # Bind to canvas and all its children
+        canvas.bind_all("<MouseWheel>", on_mousewheel)
+
+        # Configure main_frame grid weights for responsive expansion
+        main_frame.grid_columnconfigure(0, weight=1)
+        main_frame.grid_columnconfigure(1, weight=1)
+
         # Header
         header_frame = ttk.Frame(main_frame, style='Dark.TFrame')
         header_frame.grid(row=0, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 25))
@@ -144,48 +216,53 @@ class GamePortForwardingApp:
         
         # Game Selection Panel
         game_panel = ttk.LabelFrame(main_frame, text="Game Selection", style='Gaming.TLabelframe', padding="15")
-        game_panel.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
-        
+        game_panel.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 20))
+        game_panel.grid_columnconfigure(0, weight=1)
+
         ttk.Label(game_panel, text="Select Game:", style='Subtitle.TLabel').grid(row=0, column=0, sticky=tk.W, pady=(0, 10))
-        game_combo = ttk.Combobox(game_panel, textvariable=self.current_game, values=list(self.game_presets.keys()), 
+        game_combo = ttk.Combobox(game_panel, textvariable=self.current_game, values=list(self.game_presets.keys()),
                                  state="readonly", width=35, style='Gaming.TCombobox', font=('Segoe UI', 11))
         game_combo.grid(row=1, column=0, sticky=(tk.W, tk.E), pady=(0, 10))
         game_combo.bind("<<ComboboxSelected>>", self.on_game_changed)
         
         # Control Panel
         control_panel = ttk.LabelFrame(main_frame, text="Network Control", style='Gaming.TLabelframe', padding="15")
-        control_panel.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
-        
+        control_panel.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 20))
+        control_panel.grid_columnconfigure(0, weight=1)
+        control_panel.grid_columnconfigure(1, weight=1)
+
         button_frame = ttk.Frame(control_panel, style='Dark.TFrame')
-        button_frame.grid(row=0, column=0, columnspan=2, pady=(0, 15))
-        
+        button_frame.grid(row=0, column=0, columnspan=2, pady=(0, 15), sticky=(tk.W, tk.E))
+
         self.start_button = ttk.Button(button_frame, text="🚀 START FORWARDING", command=self.toggle_forwarding, style='Primary.TButton')
-        self.start_button.pack(side=tk.LEFT, padx=(0, 15))
-        
+        self.start_button.pack(side=tk.LEFT, padx=(0, 15), expand=True, fill=tk.X)
+
         self.test_button = ttk.Button(button_frame, text="🔍 TEST CONNECTION", command=self.test_connection, style='Gaming.TButton')
-        self.test_button.pack(side=tk.LEFT)
+        self.test_button.pack(side=tk.LEFT, expand=True, fill=tk.X)
         
         # Shortcuts info
         shortcuts_frame = ttk.Frame(control_panel, style='Dark.TFrame')
-        shortcuts_frame.grid(row=1, column=0, columnspan=2, pady=(10, 0))
-        
+        shortcuts_frame.grid(row=1, column=0, columnspan=2, pady=(10, 0), sticky=(tk.W, tk.E))
+
         ttk.Label(shortcuts_frame, text="⌨️ Shortcuts:", style='Subtitle.TLabel').pack(anchor=tk.W)
-        shortcuts_label = ttk.Label(shortcuts_frame, 
-                                   text="Ctrl+S Start/Stop • Ctrl+T Test • F7 Stats • Ctrl+L Logs • Ctrl+G Settings", 
+        shortcuts_label = ttk.Label(shortcuts_frame,
+                                   text="Ctrl+S Start/Stop • Ctrl+T Test • F7 Stats • Ctrl+L Logs • Ctrl+G Settings",
                                    style='Dark.TLabel')
-        shortcuts_label.pack(anchor=tk.W, pady=(5, 0))
+        shortcuts_label.pack(anchor=tk.W, pady=(5, 0), fill=tk.X)
         
         # Status Panel
         status_frame = ttk.LabelFrame(main_frame, text="Connection Status", style='Gaming.TLabelframe', padding="15")
-        status_frame.grid(row=3, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
+        status_frame.grid(row=3, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 20))
+        status_frame.grid_columnconfigure(0, weight=1)
         
-        self.status_label = ttk.Label(status_frame, textvariable=self.status_text, wraplength=500, 
+        self.status_label = ttk.Label(status_frame, textvariable=self.status_text, wraplength=500,
                                     style='Dark.TLabel', font=('Segoe UI', 11))
-        self.status_label.pack()
+        self.status_label.pack(fill=tk.X, expand=True)
         
         # Port Information Panel
         ports_frame = ttk.LabelFrame(main_frame, text="Port Configuration", style='Gaming.TLabelframe', padding="15")
-        ports_frame.grid(row=4, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 20))
+        ports_frame.grid(row=4, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 20))
+        ports_frame.grid_columnconfigure(0, weight=1)
         
         self.ports_text = tk.Text(ports_frame, height=5, width=60, state=tk.DISABLED,
                                  bg=self.colors['text_bg'], fg=self.colors['fg'], 
@@ -199,15 +276,59 @@ class GamePortForwardingApp:
         
         # Tools Panel
         tools_frame = ttk.LabelFrame(main_frame, text="Gaming Tools", style='Gaming.TLabelframe', padding="15")
-        tools_frame.grid(row=5, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(0, 10))
+        tools_frame.grid(row=5, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 10))
+        tools_frame.grid_columnconfigure(0, weight=1)
         
         tools_buttons = ttk.Frame(tools_frame, style='Dark.TFrame')
-        tools_buttons.pack(fill=tk.X)
+        tools_buttons.pack(fill=tk.X, expand=True)
+
+        ttk.Button(tools_buttons, text="⚙️ Settings", command=self.open_settings, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10), expand=True, fill=tk.X)
+        ttk.Button(tools_buttons, text="📊 Stats", command=self.show_connection_stats, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10), expand=True, fill=tk.X)
+        ttk.Button(tools_buttons, text="🎯 Macros", command=self.open_macros, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10), expand=True, fill=tk.X)
+        ttk.Button(tools_buttons, text="📋 Logs", command=self.view_logs, style='Gaming.TButton').pack(side=tk.LEFT, expand=True, fill=tk.X)
         
-        ttk.Button(tools_buttons, text="⚙️ Settings", command=self.open_settings, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10))
-        ttk.Button(tools_buttons, text="📊 Stats", command=self.show_connection_stats, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10))
-        ttk.Button(tools_buttons, text="🎯 Macros", command=self.open_macros, style='Gaming.TButton').pack(side=tk.LEFT, padx=(0, 10))
-        ttk.Button(tools_buttons, text="📋 Logs", command=self.view_logs, style='Gaming.TButton').pack(side=tk.LEFT)
+        # Grab Detection Panel (memory-based preferred, screen-based fallback)
+        if HAVE_MEMORY_GRAB or HAVE_AUTO_GRAB:
+            auto_grab_frame = ttk.LabelFrame(main_frame, text="🤖 Auto Grab Detection", style='Gaming.TLabelframe', padding="15")
+            auto_grab_frame.grid(row=6, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N), pady=(0, 10))
+            auto_grab_frame.grid_columnconfigure(0, weight=1)
+            
+            auto_grab_controls = ttk.Frame(auto_grab_frame, style='Dark.TFrame')
+            auto_grab_controls.pack(fill=tk.X, expand=True)
+
+            self.auto_grab_var = tk.BooleanVar(value=False)
+            auto_grab_check = ttk.Checkbutton(auto_grab_controls, text="Enable Auto Grab Break",
+                                            variable=self.auto_grab_var,
+                                            command=self._toggle_auto_grab,
+                                            style='Dark.TCheckbutton')
+            auto_grab_check.pack(side=tk.LEFT, padx=(0, 15))
+            
+            ttk.Label(auto_grab_controls, text="Sensitivity:", style='Dark.TLabel').pack(side=tk.LEFT, padx=(0, 5))
+            self.sensitivity_var = tk.DoubleVar(value=0.7)
+            sensitivity_scale = ttk.Scale(auto_grab_controls, from_=0.1, to=1.0, 
+                                        variable=self.sensitivity_var, orient=tk.HORIZONTAL,
+                                        length=150, command=self._update_sensitivity)
+            sensitivity_scale.pack(side=tk.LEFT, padx=(0, 10))
+            
+            ttk.Label(auto_grab_controls, text="Scan Rate:", style='Dark.TLabel').pack(side=tk.LEFT, padx=(0, 5))
+            self.scan_rate_var = tk.DoubleVar(value=0.1)
+            scan_rate_scale = ttk.Scale(auto_grab_controls, from_=0.05, to=0.5, 
+                                      variable=self.scan_rate_var, orient=tk.HORIZONTAL,
+                                      length=100, command=self._update_scan_rate)
+            scan_rate_scale.pack(side=tk.LEFT)
+            
+            # Info text
+            if HAVE_MEMORY_GRAB:
+                info_text = ttk.Label(auto_grab_frame,
+                                    text="🔍 Memory-based grab detection - reads Tekken 8 memory directly\n"
+                                         "Requires: psutil (pip install psutil) • Run as Administrator",
+                                    style='Dark.TLabel', foreground='gray')
+            else:
+                info_text = ttk.Label(auto_grab_frame,
+                                    text="🔍 Screen-based grab detection - monitors visual indicators\n"
+                                         "Requires: opencv-python, numpy, pillow (pip install opencv-python numpy pillow)",
+                                    style='Dark.TLabel', foreground='gray')
+            info_text.pack(anchor=tk.W, pady=(10, 0), fill=tk.X)
         
         self.update_port_info()
 
@@ -364,6 +485,14 @@ class GamePortForwardingApp:
             "macros": self.macros,
             "key_aliases": self.key_aliases
         }
+        
+        # Save auto grab settings
+        if self.grab_detector:
+            config["auto_grab_settings"] = {
+                "enabled": self.auto_grab_var.get() if hasattr(self, 'auto_grab_var') else False,
+                "sensitivity": self.sensitivity_var.get() if hasattr(self, 'sensitivity_var') else 0.7,
+                "scan_rate": self.scan_rate_var.get() if hasattr(self, 'scan_rate_var') else 0.1
+            }
         try:
             with open(self.config_file, "w") as f:
                 json.dump(config, f, indent=2)
@@ -387,6 +516,19 @@ class GamePortForwardingApp:
                     self.macros = config["macros"]
                 if "key_aliases" in config and isinstance(config["key_aliases"], dict):
                     self.key_aliases.update(config["key_aliases"])
+                    
+                # Load auto grab settings
+                if "auto_grab_settings" in config and isinstance(config["auto_grab_settings"], dict):
+                    auto_settings = config["auto_grab_settings"]
+                    if self.grab_detector:
+                        if auto_settings.get("enabled", False):
+                            self.auto_grab_var.set(True)
+                            self.grab_detector.set_enabled(True)
+                        self.grab_detector.set_sensitivity(auto_settings.get("sensitivity", 0.7))
+                        self.grab_detector.set_scan_rate(auto_settings.get("scan_rate", 0.1))
+                        self.sensitivity_var.set(auto_settings.get("sensitivity", 0.7))
+                        self.scan_rate_var.set(auto_settings.get("scan_rate", 0.1))
+                        
             # After loading, re-apply macros
             self.macro_manager.set_aliases(self.key_aliases)
             self.macro_manager.set_macros(self.macros)
@@ -455,6 +597,11 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
         self.forwarder.stop_all_forwarding()
         self.macro_manager.stop()
         self.controller_listener.stop()
+        
+        # Stop grab detector if available
+        if self.grab_detector:
+            self.grab_detector.stop()
+            
         self.save_config()
         self.root.destroy()
         
@@ -606,6 +753,8 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
         alias_vars = [
             alias_row(aliases, "forward", "forward"),
             alias_row(aliases, "back", "back"),
+            alias_row(aliases, "up", "up"),
+            alias_row(aliases, "down", "down"),
             alias_row(aliases, "button1", "button1"),
             alias_row(aliases, "button2", "button2"),
         ]
@@ -614,7 +763,11 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
             "Tips: Use spaces for sequence steps and '+' for simultaneous keys.\n"
             "Example: 'forward forward forward+button2'. The window/game must be focused.\n"
             "Requires admin for global hotkeys. For best game compatibility install 'pydirectinput'.\n"
-            "Controller triggers require 'inputs' package (pip install inputs)."
+            "Controller triggers require 'inputs' package (pip install inputs).\n\n"
+            "TEKKEN 8 AUTO CANCEL GRAB:\n"
+            "• Press 'F' or RT (controller) for rapid button1 spam (8x)\n"
+            "• Press 'G' or RB (controller) for button1+button2 spam (6x)\n"
+            "• Use these to break out of grab animations quickly"
         ), foreground="gray")
         info.pack(fill=tk.X, pady=(10, 0))
 
@@ -641,6 +794,57 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
             self.macro_manager.run_macro_async(macro)
         except Exception:
             pass
+            
+    def _on_auto_grab_detected(self):
+        """Callback when auto grab detector finds a grab"""
+        # Find and execute the most aggressive grab breaking macro
+        grab_break_macro = None
+        
+        for macro in self.macros:
+            if macro.get("trigger") == "g" or macro.get("controller") == "RB":
+                # This is the dual button spam macro (most aggressive)
+                grab_break_macro = macro
+                break
+                
+        if not grab_break_macro:
+            # Fallback to single button spam
+            for macro in self.macros:
+                if macro.get("trigger") == "f" or macro.get("controller") == "RT":
+                    grab_break_macro = macro
+                    break
+                    
+        if grab_break_macro:
+            print(f"Auto executing grab break macro: {grab_break_macro.get('sequence', '')}")
+            self.macro_manager.run_macro_async(grab_break_macro)
+        else:
+            print("No grab break macro found!")
+            
+    def _toggle_auto_grab(self):
+        """Toggle auto grab detection on/off"""
+        if not self.grab_detector:
+            return
+            
+        enabled = self.auto_grab_var.get()
+        self.grab_detector.set_enabled(enabled)
+        
+        if enabled:
+            print("Grab detection enabled")
+        else:
+            print("Grab detection disabled")
+            
+    def _update_sensitivity(self, value):
+        """Update grab detection sensitivity"""
+        if self.grab_detector:
+            sensitivity = float(value)
+            self.grab_detector.set_sensitivity(sensitivity)
+            print(f"Grab detection sensitivity set to: {sensitivity:.2f}")
+            
+    def _update_scan_rate(self, value):
+        """Update grab detection scan rate"""
+        if self.grab_detector:
+            scan_rate = float(value)
+            self.grab_detector.set_scan_rate(scan_rate)
+            print(f"Grab detection scan rate set to: {scan_rate:.2f}s")
 
 if __name__ == "__main__":
     app = GamePortForwardingApp()
