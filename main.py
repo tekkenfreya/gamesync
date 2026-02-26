@@ -19,7 +19,6 @@ except ImportError:
         HAVE_AUTO_GRAB = True
     except ImportError:
         HAVE_AUTO_GRAB = False
-        print("Grab detection not available (missing dependencies)")
 
 class GamePortForwardingApp:
     def __init__(self):
@@ -51,10 +50,8 @@ class GamePortForwardingApp:
         self.grab_detector = None
         if HAVE_MEMORY_GRAB:
             self.grab_detector = MemoryGrabDetector(on_grab_detected=self._on_auto_grab_detected)
-            print("Using memory-based grab detection")
         elif HAVE_AUTO_GRAB:
             self.grab_detector = AutoGrabDetector(on_grab_detected=self._on_auto_grab_detected)
-            print("Using screen-based grab detection (fallback)")
         
         self.game_presets = {
             "Tekken 7": {"ports": [7777], "protocol": "TCP"},
@@ -496,8 +493,8 @@ class GamePortForwardingApp:
         try:
             with open(self.config_file, "w") as f:
                 json.dump(config, f, indent=2)
-        except Exception as e:
-            print(f"Error saving config: {e}")
+        except OSError:
+            pass
             
     def load_config(self):
         try:
@@ -534,8 +531,8 @@ class GamePortForwardingApp:
             self.macro_manager.set_macros(self.macros)
             self.controller_listener.set_macros(self.macros)
                     
-        except Exception as e:
-            print(f"Error loading config: {e}")
+        except (OSError, json.JSONDecodeError, KeyError):
+            pass
             
     def reset_defaults(self):
         self.game_presets["Custom"]["ports"] = []
@@ -709,9 +706,7 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
                 return
             delay_val = int(delay_var.get() or 0)
             hold_val = int(hold_var.get() or 1)
-            print(f"Debug: delay_var={delay_var.get()}, hold_var={hold_var.get()}")
-            print(f"Debug: final delay={delay_val}, hold={hold_val}")
-            
+
             macro_obj = {
                 "sequence": seq,
                 "repeat": max(1, int(repeat_var.get() or 1)),
@@ -814,10 +809,7 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
                     break
                     
         if grab_break_macro:
-            print(f"Auto executing grab break macro: {grab_break_macro.get('sequence', '')}")
             self.macro_manager.run_macro_async(grab_break_macro)
-        else:
-            print("No grab break macro found!")
             
     def _toggle_auto_grab(self):
         """Toggle auto grab detection on/off"""
@@ -826,25 +818,18 @@ STATUS: {'OPTIMAL FOR GAMING' if stats['avg_ping_ms'] and stats['avg_ping_ms'] <
             
         enabled = self.auto_grab_var.get()
         self.grab_detector.set_enabled(enabled)
-        
-        if enabled:
-            print("Grab detection enabled")
-        else:
-            print("Grab detection disabled")
             
     def _update_sensitivity(self, value):
         """Update grab detection sensitivity"""
         if self.grab_detector:
             sensitivity = float(value)
             self.grab_detector.set_sensitivity(sensitivity)
-            print(f"Grab detection sensitivity set to: {sensitivity:.2f}")
             
     def _update_scan_rate(self, value):
         """Update grab detection scan rate"""
         if self.grab_detector:
             scan_rate = float(value)
             self.grab_detector.set_scan_rate(scan_rate)
-            print(f"Grab detection scan rate set to: {scan_rate:.2f}s")
 
 if __name__ == "__main__":
     app = GamePortForwardingApp()

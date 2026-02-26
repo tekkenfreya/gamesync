@@ -59,9 +59,7 @@ class ControllerListener:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        
-        print("Controller listener started - gamepad and keyboard controls available")
-        
+
         # Try pygame first since it detected your controller
         if HAVE_PYGAME:
             self._thread = threading.Thread(target=self._run_loop_pygame, daemon=True)
@@ -93,7 +91,6 @@ class ControllerListener:
                     last_controller_count = current_count
                     
                     if current_count == 0:
-                        print("No gamepad detected, keyboard controls still available...")
                         joystick = None
                         time.sleep(0.5)
                         continue
@@ -105,9 +102,8 @@ class ControllerListener:
                     joystick = pygame.joystick.Joystick(0)
                     joystick.init()
                     new_name = joystick.get_name()
-                    
+
                     if new_name != controller_name:
-                        print(f"Controller connected: {new_name}")
                         controller_name = new_name
                         # Clear state when controller changes
                         self._state.clear()
@@ -125,18 +121,12 @@ class ControllerListener:
                     # Initialize LT state if first time reading
                     if 'pygame_LT' not in self._state:
                         self._state['pygame_LT'] = lt_255
-                        print(f"LT initialized to: {lt_255}")
                         continue
                     
                     prev_lt = self._state['pygame_LT']
                     self._state['pygame_LT'] = lt_255
                     
-                    # Debug print to see LT values
-                    if prev_lt != lt_255:
-                        print(f"LT: prev={prev_lt}, current={lt_255}")
-                    
                     if prev_lt < 30 and lt_255 >= 30:  # Threshold for LT trigger
-                        print(f"LT TRIGGERED! prev={prev_lt}, current={lt_255}")
                         for macro in self._controller_macros:
                             if macro.get("controller") == "LT":
                                 self.on_trigger(macro)
@@ -179,13 +169,13 @@ class ControllerListener:
                 
                 clock.tick(30)  # Reduced to 30 FPS for better performance
                 
-        except Exception as e:
-            print(f"Controller error: {e}")
+        except Exception:
+            pass
         finally:
             if joystick:
                 try:
                     joystick.quit()
-                except:
+                except Exception:
                     pass
 
     # Internal

@@ -29,7 +29,7 @@ if os.name == 'nt':
             'i': 0x49, '8': 0x38,
         }
         HAVE_WINAPI = True
-    except:
+    except (OSError, AttributeError):
         HAVE_WINAPI = False
 else:
     HAVE_WINAPI = False
@@ -113,7 +113,7 @@ class MacroManager:
                     ctypes.windll.kernel32.SetThreadPriority(
                         ctypes.windll.kernel32.GetCurrentThread(), 2  # THREAD_PRIORITY_HIGHEST
                     )
-                except:
+                except (OSError, AttributeError):
                     pass
             self._run_macro(macro)
         except Exception:
@@ -137,7 +137,7 @@ class MacroManager:
             # Key up
             user32.keybd_event(vk_code, 0, 2, 0)  # 2 = KEYEVENTF_KEYUP
             return True
-        except:
+        except (OSError, ValueError):
             return False
 
     def _press_chord_winapi(self, keys: list, hold_ms: int = 1):
@@ -165,7 +165,7 @@ class MacroManager:
             for vk in reversed(vk_codes):
                 user32.keybd_event(vk, 0, 2, 0)
             return True
-        except:
+        except (OSError, ValueError):
             return False
 
     def _press_chord(self, keys: list, hold_ms: int = 12):

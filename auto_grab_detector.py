@@ -39,13 +39,11 @@ class AutoGrabDetector:
         self._stop.clear()
         self._thread = threading.Thread(target=self._detection_loop, daemon=True)
         self._thread.start()
-        print("Auto grab detection started")
         
     def stop(self):
         """Stop automatic grab detection"""
         self._enabled = False
         self._stop.set()
-        print("Auto grab detection stopped")
         
     def set_enabled(self, enabled: bool):
         """Enable or disable grab detection"""
@@ -64,8 +62,7 @@ class AutoGrabDetector:
                     
                 time.sleep(self._scan_interval)
                 
-            except Exception as e:
-                print(f"Grab detection error: {e}")
+            except Exception:
                 time.sleep(0.5)
                 
     def _detect_grab(self) -> bool:
@@ -127,22 +124,14 @@ class AutoGrabDetector:
             # Determine if grab is detected based on indicators
             if len(grab_indicators) >= 3:  # Need at least 3 indicators (was 2)
                 total_confidence = sum(conf for _, conf in grab_indicators) / len(grab_indicators)
-                
-                # Debug output
-                if total_confidence > 0.5:  # Only show high confidence detections
-                    print(f"Debug: {len(grab_indicators)} indicators, confidence: {total_confidence:.2f}")
-                    for indicator, conf in grab_indicators:
-                        print(f"  - {indicator}: {conf:.2f}")
-                
                 return total_confidence > self._grab_threshold
                 
             return False
             
-        except Exception as e:
-            print(f"Grab detection error: {e}")
+        except Exception:
             return False
-            
-    def _get_screen_region(self, screen, region):
+
+    def _get_screen_region(self, screen: np.ndarray, region: dict) -> np.ndarray:
         """Extract a region from the screen based on relative coordinates"""
         h, w = screen.shape[:2]
         x = int(region["x"] * w)
@@ -159,9 +148,7 @@ class AutoGrabDetector:
             return  # Still in cooldown
             
         self._last_grab_time = now
-        print("GRAB DETECTED! Triggering auto grab break...")
-        print(f"Cooldown: {self._grab_cooldown}s, Threshold: {self._grab_threshold}")
-        
+
         # Call the callback to trigger grab breaking
         if self.on_grab_detected:
             self.on_grab_detected()

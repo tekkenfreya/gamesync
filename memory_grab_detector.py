@@ -50,14 +50,12 @@ class MemoryGrabDetector:
             return
             
         if not self._find_tekken_process():
-            print("Tekken 8 process not found. Make sure the game is running.")
             return
             
         self._enabled = True
         self._stop.clear()
         self._thread = threading.Thread(target=self._detection_loop, daemon=True)
         self._thread.start()
-        print("Memory-based grab detection started")
         
     def stop(self):
         """Stop memory-based grab detection"""
@@ -67,8 +65,6 @@ class MemoryGrabDetector:
         if self.process_handle:
             self.kernel32.CloseHandle(self.process_handle)
             self.process_handle = None
-            
-        print("Memory-based grab detection stopped")
         
     def set_enabled(self, enabled: bool):
         """Enable or disable grab detection"""
@@ -98,18 +94,14 @@ class MemoryGrabDetector:
             )
             
             if not self.process_handle:
-                print(f"Failed to get process handle for Tekken 8 (PID: {self.process_id})")
                 return False
-                
-            print(f"Successfully attached to Tekken 8 process (PID: {self.process_id})")
-            
+
             # Find memory addresses dynamically
             self._find_memory_addresses()
             
             return True
             
-        except Exception as e:
-            print(f"Error finding Tekken 8 process: {e}")
+        except Exception:
             return False
             
     def _find_memory_addresses(self):
@@ -120,14 +112,11 @@ class MemoryGrabDetector:
             # 2. Use pointer chains to find dynamic addresses
             # 3. Validate addresses are correct
             
-            # For now, we'll use a basic memory scanning approach
-            print("Scanning for grab-related memory patterns...")
-            
             # Scan common memory regions for game state patterns
             self._scan_for_patterns()
             
-        except Exception as e:
-            print(f"Error finding memory addresses: {e}")
+        except Exception:
+            pass
             
     def _scan_for_patterns(self):
         """Scan memory for known patterns to find addresses"""
@@ -149,10 +138,10 @@ class MemoryGrabDetector:
                         
                 address = mbi.BaseAddress + mbi.RegionSize
                 
-        except Exception as e:
-            print(f"Error scanning memory patterns: {e}")
+        except Exception:
+            pass
             
-    def _scan_region(self, base_address, size):
+    def _scan_region(self, base_address: int, size: int) -> None:
         """Scan a memory region for grab-related patterns"""
         try:
             # Read memory chunk
@@ -174,14 +163,12 @@ class MemoryGrabDetector:
                 if grab_pattern in data:
                     offset = data.find(grab_pattern)
                     self.memory_addresses["game_state"] = base_address + offset
-                    print(f"Found game state at: 0x{base_address + offset:X}")
-                    
+
                 # Pattern 2: Animation state
                 anim_pattern = b'\x02\x00\x00\x00'  # Example pattern
                 if anim_pattern in data:
                     offset = data.find(anim_pattern)
                     self.memory_addresses["animation_state"] = base_address + offset
-                    print(f"Found animation state at: 0x{base_address + offset:X}")
                     
         except Exception as e:
             pass  # Skip regions that can't be read
@@ -195,8 +182,7 @@ class MemoryGrabDetector:
                     
                 time.sleep(self._scan_interval)
                 
-            except Exception as e:
-                print(f"Memory detection error: {e}")
+            except Exception:
                 time.sleep(0.1)
                 
     def _detect_grab_memory(self) -> bool:
@@ -236,13 +222,11 @@ class MemoryGrabDetector:
                     
                 # Determine if grab is active
                 if len(grab_indicators) >= 2:
-                    print(f"Memory grab detected: {grab_indicators}")
                     return True
                     
             return False
             
-        except Exception as e:
-            print(f"Error reading memory: {e}")
+        except Exception:
             return False
             
     def _trigger_grab_break(self):
@@ -252,8 +236,7 @@ class MemoryGrabDetector:
             return  # Still in cooldown
             
         self._last_grab_time = now
-        print("MEMORY GRAB DETECTED! Triggering auto grab break...")
-        
+
         # Call the callback to trigger grab breaking
         if self.on_grab_detected:
             self.on_grab_detected()

@@ -2,7 +2,7 @@ import socket
 import threading
 import time
 import os
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 class PortForwarder:
     def __init__(self):
@@ -28,9 +28,9 @@ class PortForwarder:
                     import ctypes.wintypes
                     handle = server_socket.fileno()
                     ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00000080)  # HIGH_PRIORITY_CLASS
-                except:
+                except (OSError, ctypes.ArgumentError):
                     pass
-            
+
             server_socket.bind(("0.0.0.0", local_port))
             server_socket.listen(10)  # Increased for better gaming performance
             
@@ -47,8 +47,7 @@ class PortForwarder:
             self.active_ports.append(local_port)
             return True
             
-        except Exception as e:
-            print(f"Error starting forwarding on port {local_port}: {e}")
+        except OSError:
             return False
     
     def _handle_connections(self, server_socket: socket.socket, target_host: str, target_port: int, local_port: int):
@@ -87,7 +86,7 @@ class PortForwarder:
                         if not data:
                             break
                         dst.send(data)
-                except:
+                except OSError:
                     pass
                 finally:
                     src.close()
@@ -99,8 +98,7 @@ class PortForwarder:
             thread1.start()
             thread2.start()
             
-        except Exception as e:
-            print(f"Error forwarding data: {e}")
+        except OSError:
             client_socket.close()
     
     def stop_forwarding(self, port: int) -> bool:
@@ -118,8 +116,7 @@ class PortForwarder:
                 del self.forwarding_threads[port]
                 
             return True
-        except Exception as e:
-            print(f"Error stopping forwarding on port {port}: {e}")
+        except OSError:
             return False
     
     def stop_all_forwarding(self):
@@ -134,9 +131,9 @@ class PortForwarder:
             result = sock.connect_ex(("localhost", port))
             sock.close()
             return result == 0
-        except:
+        except OSError:
             return False
-    
+
     def ping_host(self, host: str = "8.8.8.8", timeout: int = 3) -> Optional[float]:
         """Measure ping to a host in milliseconds"""
         try:
@@ -151,10 +148,10 @@ class PortForwarder:
             if result == 0:
                 return round((end_time - start_time) * 1000, 1)
             return None
-        except:
+        except OSError:
             return None
-    
-    def get_connection_stats(self) -> Dict[str, any]:
+
+    def get_connection_stats(self) -> Dict[str, Any]:
         """Get connection statistics"""
         google_ping = self.ping_host("8.8.8.8")
         cloudflare_ping = self.ping_host("1.1.1.1")
