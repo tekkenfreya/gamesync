@@ -40,7 +40,6 @@ Thumbs.db
 
 # AI/Development tools
 .claude/
-CLAUDE.md
 
 # Game configuration (user-specific)
 game_config.json
