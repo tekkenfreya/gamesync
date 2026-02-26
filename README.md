@@ -113,8 +113,8 @@ When a grab is detected (by either method), GameSync automatically executes your
 ### Quick Start
 1. **Clone or download** this repository
    ```bash
-   git clone https://github.com/yourusername/portforwarding-app.git
-   cd portforwarding-app
+   git clone https://github.com/tekkenfreya/gamesync.git
+   cd gamesync
    ```
 
 2. **Install core dependencies**:
@@ -287,7 +287,7 @@ This project is for **educational and personal use only**. The developers are no
 ## 🤝 Contributing
 
 Contributions are welcome! Feel free to:
-- Report bugs via [GitHub Issues](https://github.com/yourusername/portforwarding-app/issues)
+- Report bugs via [GitHub Issues](https://github.com/tekkenfreya/gamesync/issues)
 - Submit feature requests
 - Create pull requests with improvements
 - Share your custom macro configurations
