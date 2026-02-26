@@ -185,18 +185,22 @@ GameSync comes with grab breaking macros out of the box:
 
 ### Core Dependencies
 ```
-keyboard==0.13.5
-pynput==1.7.6
-inputs==0.5
-psutil==5.9.5  # For memory-based grab detection
+keyboard>=0.13.5
+pydirectinput>=1.0.4
+inputs>=0.5
+pygame>=2.0.0
 ```
 
-### Optional Dependencies
+### Memory-Based Grab Detection
 ```
-opencv-python==4.8.0  # For screen-based grab detection
-numpy==1.24.3         # For screen-based grab detection
-pillow==10.0.0        # For screen-based grab detection
-pydirectinput==1.0.4  # For better game input simulation
+psutil>=5.8.0
+```
+
+### Screen-Based Grab Detection
+```
+opencv-python>=4.5.0
+numpy>=1.21.0
+pillow>=8.0.0
 ```
 
 ## 🛠️ Troubleshooting
